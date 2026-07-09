@@ -10,6 +10,7 @@ import time
 import traceback
 import requests
 import Cargo
+import urllib3
 from emonhub_interfacer import EmonHubInterfacer
 
 """class EmonHubSofarSolarManInterfacer
@@ -79,7 +80,10 @@ class EmonHubSolaxSolarInterfacer(EmonHubInterfacer):
         return cargo
 
     def _fetch_from_inverter(self):
-        r = requests.post("http://" + self._host, data={"optType": "ReadRealTimeData", "pwd": self._password})
+        # The inverter has a self-signed certificate, so disable SSL warnings, we won't verify the certificate in the .post()
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+        r = requests.post("https://" + self._host, data={"optType": "ReadRealTimeData", "pwd": self._password}, verify=False)
 
         if r.status_code != 200:
             raise Exception(f"Couldn't fetch data from inverter ({r.status_code})")
