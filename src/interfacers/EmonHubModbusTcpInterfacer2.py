@@ -50,6 +50,13 @@ class EmonHubModbusTcpInterfacer2(EmonHubInterfacer):
             'uint64': (1, self.pymodbus.DATATYPE.UINT64)
         }
         
+    def _parse_int(self, value):
+        if isinstance(value, str):
+            return int(value, 0)
+        return int(value)
+
+    def _parse_addresses(self, addresses):
+        return [self._parse_int(a) for a in addresses]
         
     def set(self, **kwargs):
         self._slaves = kwargs['slaves']
@@ -114,22 +121,22 @@ class EmonHubModbusTcpInterfacer2(EmonHubInterfacer):
         data = {}
         
         for name, config in self._slaves.items():
-            slave_id = int(config['slave_id'])
+            slave_id = self._parse_int(config['slave_id'])
     
             # Read coils
             if 'coil_names' in config:
-                addresses = config['coil_addresses'] if 'coil_addresses' in config else [0]
+                addresses = self._parse_addresses(config['coil_addresses']) if 'coil_addresses' in config else [0]
                 data = data | self._read_bits('read_coils', slave_id, addresses, [name + "_" + n for n in  config['coil_names']])
             
             # Read discrete inputs
             if 'discrete_input_names' in config:
-                addresses = config['discrete_input_addresses'] if 'discrete_input_addresses' in config else [0]
+                addresses = self._parse_addresses(config['discrete_input_addresses']) if 'discrete_input_addresses' in config else [0]
                 data = data | self._read_bits('read_discrete_inputs', slave_id, addresses, [name + "_" + n for n in  config['discrete_input_names']])
             
             # Read input registers
             if 'input_register_names' in config:
                 names = [name + "_" + n for n in config['input_register_names']]
-                addresses = [int(a) for a in config['input_register_addresses']] if 'input_register_addresses' in config else [0]
+                addresses = self._parse_addresses(config['input_register_addresses']) if 'input_register_addresses' in config else [0]
                 datatypes = config['input_register_datatypes'] if 'input_register_datatypes' in config else None
                 scales = [float(n) for n in config['input_register_scales']] if 'input_register_scales' in config else [1] * len(names)
                 data = data | self._read_registers('read_input_registers', slave_id, addresses, datatypes, names, scales)
@@ -137,7 +144,7 @@ class EmonHubModbusTcpInterfacer2(EmonHubInterfacer):
             # Read holding registers
             if 'holding_register_names' in config:
                 names = [name + "_" + n for n in config['holding_register_names']]
-                addresses = [int(a) for a in config['holding_register_addresses']] if 'holding_register_addresses' in config else [0]
+                addresses = self._parse_addresses(config['holding_register_addresses']) if 'holding_register_addresses' in config else [0]
                 datatypes = config['holding_register_datatypes'] if 'holding_register_datatypes' in config else None
                 scales = [float(n) for n in config['holding_register_scales']] if 'holding_register_scales' in config else [1] * len(names)
                 data = data | self._read_registers('read_holding_registers', slave_id, addresses, datatypes, names, scales)                
@@ -196,30 +203,37 @@ class EmonHubModbusTcpInterfacer2(EmonHubInterfacer):
         else:
             expanded_addresses = addresses
 
-        # Request up to 40 registers at a time (TODO: miss out non-consecutive addresses)
+        # Fetch register values from the modbus device in batches of up to 40 consecutive registers at a time, 
         registers = []
-        start_address = expanded_addresses[0]
-        while True:
-            address_count = min(40, expanded_addresses[-1]-start_address+1)
+        while expanded_addresses:
+            # Request up to 40 consecutive registers at a time
+            start_address = expanded_addresses.pop(0)
+            current_address = start_address
+            address_count = 1
+            while expanded_addresses and expanded_addresses[0] == current_address + 1 and address_count < 40:
+                current_address = expanded_addresses.pop(0)
+                address_count += 1
+
+            self._log.debug(f"Reading registers: start address: {start_address}, count: {address_count}, slave: {slave_id}")
+
             resp = getattr(self._modbus,method)(start_address, count = address_count, device_id=slave_id)
             if not resp.function_code < 0x80:
                 self._log.error(f"{method} failed")
                 return {}
             registers.extend(resp.registers)
-            start_address += 40
-            if start_address > expanded_addresses[-1]:
-                break
 
-        # Get the registers required, where neccessary converting the datatype from multiple registers
+        # Get the registers required, where necessary converting the datatype from multiple registers
         values = []
-        for idx, start_address in enumerate(addresses):
-            start_address -= addresses[0] # adjust start_address for where we started reading registers
-            value = registers[start_address]
-            if datatypes:
+        if datatypes:
+            idx = 0
+            for (start_address, datatype) in zip(addresses, datatypes):
                 (no_registers_for_type, pymodbus_type) = self._DATATYPES[datatype]
-                registers_for_value = registers[start_address:start_address+no_registers_for_type]
+                registers_for_value = registers[idx:idx+no_registers_for_type]
                 value = self._modbus.convert_from_registers(registers = registers_for_value, data_type = pymodbus_type)
-            values.append(value)
+                idx += no_registers_for_type
+                values.append(value)
+        else:
+            values = registers       
 
         # Transform to name/value pairs and apply scaling factor
         result = {}       
