@@ -32,8 +32,6 @@ __all__ = [
     "EmonHubGoodWeInterfacer",
     "EmonHubInfluxInterfacer",
     "EmonHubHeatmiserInterfacer",
-    "EmonHubSofarSolarManInterfacer",
-    "EmonHubSolaxSolarInterfacer",
     "EmonHubOBD2Interfacer",
     "EmonHubModbusTcpInterfacer2",
     "EmonHubEconet300Interfacer",
