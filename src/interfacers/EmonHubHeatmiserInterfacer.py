@@ -124,7 +124,7 @@ class EmonHubHeatmiserInterfacer(EmonHubInterfacer):
         for device in response['devices']:
             log_text = ""
             zone_name = device['ZONE_NAME']
-            for key in ['OFFLINE', 'HEAT_ON', 'SET_TEMP', 'ACTUAL_TEMP', 'CURRENT_FLOOR_TEMPERATURE']:
+            for key in ['OFFLINE', 'HEAT_ON', 'SET_TEMP', 'ACTUAL_TEMP', 'CURRENT_FLOOR_TEMPERATURE','FLOOR_LIMIT']:
                 if key not in device:
                     self._log.error("key '%s' not found in [%s] for %s", key, ', '.join(device.keys()), zone_name)
                     continue
